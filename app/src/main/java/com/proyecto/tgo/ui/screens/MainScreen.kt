@@ -33,13 +33,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.proyecto.tgo.model.MenuSeccion
 import com.proyecto.tgo.ui.components.AppDrawer
 import com.proyecto.tgo.viewmodel.ViajeViewModel
+import com.proyecto.tgo.viewmodel.AuthViewModel // <-- Importamos el AuthViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     viewModel: ViajeViewModel = viewModel(),
-    onCerrarSesion: () -> Unit = {}
+    onCerrarSesion: () -> Unit = {},
+    authViewModel: AuthViewModel // <-- Le cambiamos el nombre aquí para evitar conflicto
 ) {
     val seccionActual by viewModel.seccionActual.collectAsStateWithLifecycle()
     val mensajeUsuario by viewModel.mensajeUsuario.collectAsStateWithLifecycle()
@@ -128,6 +130,7 @@ fun MainScreen(
                     MenuSeccion.PERFIL -> PerfilScreen(
                         capacidadGuardada = capacidad,
                         onGuardarCapacidad = viewModel::cambiarCapacidad,
+                        viewModel = authViewModel, // <-- Aquí pasamos el authViewModel a PerfilScreen
                         onCerrarSesion = onCerrarSesion
                     )
                 }

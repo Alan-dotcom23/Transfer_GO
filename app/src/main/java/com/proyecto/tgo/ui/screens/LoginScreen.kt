@@ -15,10 +15,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.proyecto.tgo.viewmodel.AuthViewModel
 
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
+    viewModel: AuthViewModel,
     modifier: Modifier = Modifier
 ) {
     var email by remember { mutableStateOf("") }
@@ -75,7 +77,12 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(24.dp))
 
         Button(
-            onClick = onLoginSuccess, // Aquí irá la validación real luego
+            onClick = {
+                if (email.isNotEmpty() && password.isNotEmpty()) {
+                    viewModel.login(email) // Guarda la sesión en DataStore
+                    onLoginSuccess()       // Navega a la siguiente pantalla
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(50.dp),
