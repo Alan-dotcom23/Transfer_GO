@@ -1,6 +1,13 @@
 package com.proyecto.tgo.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
@@ -25,16 +32,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.proyecto.tgo.model.MenuSeccion
 import com.proyecto.tgo.ui.components.AppDrawer
-import com.proyecto.tgo.viewmodel.ServicioViewModel
+import com.proyecto.tgo.viewmodel.ViajeViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
-    viewModel: ServicioViewModel = viewModel()
+    viewModel: ViajeViewModel = viewModel(),
+    onCerrarSesion: () -> Unit = {}
 ) {
     val seccionActual by viewModel.seccionActual.collectAsStateWithLifecycle()
     val mensajeUsuario by viewModel.mensajeUsuario.collectAsStateWithLifecycle()
+    val viajes by viewModel.viajes.collectAsStateWithLifecycle()
+    val capacidad by viewModel.capacidadVehiculo.collectAsStateWithLifecycle()
+    val diasDescanso by viewModel.diasDescanso.collectAsStateWithLifecycle()
+
+    // Permiso de notificaciones (Android 13+) para los recordatorios de viajes aceptados
+    val context = LocalContext.current
+    val permisoNotificaciones = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            permisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val snackbarHostState = remember { SnackbarHostState() }
@@ -76,10 +101,35 @@ fun MainScreen(
         ) { paddingValues ->
             Box(modifier = Modifier.padding(paddingValues)) {
                 when (seccionActual) {
-                    MenuSeccion.SERVICIOS -> ServicioListScreen()
+                    MenuSeccion.HOY -> HoyScreen(
+                        viajes = viajes,
+                        onAvanzar = viewModel::avanzarEstado,
+                        onCancelar = viewModel::cancelarViaje,
+                        onVerDisponibles = { viewModel.cambiarSeccion(MenuSeccion.BOLSA) }
+                    )
+                    MenuSeccion.BOLSA -> BolsaScreen(
+                        viajes = viajes,
+                        capacidad = capacidad,
+                        diasDescanso = diasDescanso,
+                        onAceptar = viewModel::aceptarViaje
+                    )
+                    MenuSeccion.MIS_VIAJES -> MisViajesScreen(
+                        viajes = viajes,
+                        onAvanzar = viewModel::avanzarEstado,
+                        onCancelar = viewModel::cancelarViaje
+                    )
                     MenuSeccion.MAPA -> MapaScreen()
-                    MenuSeccion.DISPONIBILIDAD -> DisponibilidadScreen()
-                    MenuSeccion.PERFIL -> PerfilScreen()
+                    MenuSeccion.REPORTE -> ReporteScreen(viajes = viajes)
+                    MenuSeccion.DISPONIBILIDAD -> DisponibilidadScreen(
+                        diasDescanso = diasDescanso,
+                        onBloquear = viewModel::bloquearDia,
+                        onDesbloquear = viewModel::desbloquearDia
+                    )
+                    MenuSeccion.PERFIL -> PerfilScreen(
+                        capacidadGuardada = capacidad,
+                        onGuardarCapacidad = viewModel::cambiarCapacidad,
+                        onCerrarSesion = onCerrarSesion
+                    )
                 }
             }
         }

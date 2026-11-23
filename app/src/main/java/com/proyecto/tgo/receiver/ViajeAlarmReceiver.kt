@@ -18,6 +18,7 @@ import com.proyecto.tgo.util.ViajeScheduler
 class ViajeAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val servicioId = intent.getStringExtra(ViajeScheduler.EXTRA_SERVICIO_ID) ?: return
+        val titulo = intent.getStringExtra(ViajeScheduler.EXTRA_TITULO) ?: "Tienes un viaje próximo"
         val descripcion = intent.getStringExtra(ViajeScheduler.EXTRA_DESCRIPCION).orEmpty()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -36,7 +37,7 @@ class ViajeAlarmReceiver : BroadcastReceiver() {
 
         val notificacion = NotificationCompat.Builder(context, ViajeScheduler.CANAL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Es hora de iniciar el viaje $servicioId")
+            .setContentTitle(titulo)
             .setContentText(descripcion)
             .setStyle(NotificationCompat.BigTextStyle().bigText(descripcion))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

@@ -7,7 +7,17 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 
 private val DarkColorScheme = darkColorScheme()
-private val LightColorScheme = lightColorScheme()
+private val LightColorScheme = lightColorScheme(
+    primary = TgoPrimary,
+    onPrimary = TgoOnPrimary,
+    secondary = TgoSecondary,
+    onSecondary = TgoOnSecondary,
+    background = TgoBackground,
+    onBackground = TgoOnBackground,
+    surface = TgoSurface,
+    onSurface = TgoOnSurface,
+    error = TgoError
+)
 
 @Composable
 fun TransferGOTheme(

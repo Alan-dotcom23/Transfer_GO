@@ -13,12 +13,13 @@ import java.time.ZoneId
 
 /**
  * Recurso nativo: AlarmManager + notificaciones.
- * Programa un recordatorio para la hora a la que el conductor agendó iniciar el viaje.
+ * Programa el recordatorio de un viaje aceptado (1 hora antes de la recogida).
  */
 object ViajeScheduler {
     const val CANAL_ID = "viajes_agendados"
     const val EXTRA_SERVICIO_ID = "servicio_id"
     const val EXTRA_DESCRIPCION = "descripcion"
+    const val EXTRA_TITULO = "titulo"
 
     fun crearCanalNotificaciones(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -34,9 +35,15 @@ object ViajeScheduler {
         }
     }
 
-    private fun pendingIntent(context: Context, servicioId: String, descripcion: String): PendingIntent {
+    private fun pendingIntent(
+        context: Context,
+        servicioId: String,
+        titulo: String,
+        descripcion: String
+    ): PendingIntent {
         val intent = Intent(context, ViajeAlarmReceiver::class.java).apply {
             putExtra(EXTRA_SERVICIO_ID, servicioId)
+            putExtra(EXTRA_TITULO, titulo)
             putExtra(EXTRA_DESCRIPCION, descripcion)
         }
         return PendingIntent.getBroadcast(
@@ -51,6 +58,7 @@ object ViajeScheduler {
     fun agendar(
         context: Context,
         servicioId: String,
+        titulo: String,
         descripcion: String,
         momento: LocalDateTime
     ): Boolean {
@@ -62,13 +70,13 @@ object ViajeScheduler {
         alarmManager.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             millis,
-            pendingIntent(context, servicioId, descripcion)
+            pendingIntent(context, servicioId, titulo, descripcion)
         )
         return true
     }
 
     fun cancelar(context: Context, servicioId: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarmManager.cancel(pendingIntent(context, servicioId, ""))
+        alarmManager.cancel(pendingIntent(context, servicioId, "", ""))
     }
 }

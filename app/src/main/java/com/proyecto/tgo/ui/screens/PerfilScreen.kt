@@ -44,6 +44,9 @@ import com.proyecto.tgo.util.FotoPerfilStorage
 
 @Composable
 fun PerfilScreen(
+    capacidadGuardada: Int,
+    onGuardarCapacidad: (Int) -> Unit,
+    onCerrarSesion: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isEditing by remember { mutableStateOf(false) }
@@ -60,7 +63,8 @@ fun PerfilScreen(
     var marcaModelo by remember { mutableStateOf("Toyota Hiace") }
     var patenteVehiculo by remember { mutableStateOf("KXYZ-89") }
     var colorVehiculo by remember { mutableStateOf("Blanco") }
-    var capacidadPasajeros by remember { mutableIntStateOf(10) }
+    // La capacidad guardada vive en el ViewModel: la bolsa de viajes la usa para filtrar
+    var capacidadPasajeros by remember(capacidadGuardada) { mutableIntStateOf(capacidadGuardada) }
 
     // Recurso nativo: cámara para la foto de perfil
     val context = LocalContext.current
@@ -254,7 +258,10 @@ fun PerfilScreen(
                     }
 
                     Button(
-                        onClick = { isEditingVehiculo = false },
+                        onClick = {
+                            onGuardarCapacidad(capacidadPasajeros)
+                            isEditingVehiculo = false
+                        },
                         modifier = Modifier.align(Alignment.End)
                     ) {
                         Text("Guardar Vehículo")
@@ -333,7 +340,7 @@ fun PerfilScreen(
 
         // Botón de Cerrar Sesión
         OutlinedButton(
-            onClick = { /* Lógica para cerrar sesión */ },
+            onClick = onCerrarSesion,
             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
             border = ButtonDefaults.outlinedButtonBorder.copy(brush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.error)),
             modifier = Modifier.fillMaxWidth()

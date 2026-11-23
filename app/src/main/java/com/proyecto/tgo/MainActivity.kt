@@ -30,7 +30,7 @@ class MainActivity : ComponentActivity() {
 
                     if (sesionIniciada) {
                         // Si ya inició sesión, mostramos la app normal
-                        MainScreen()
+                        MainScreen(onCerrarSesion = { sesionIniciada = false })
                     } else {
                         // Si no, mostramos el login
                         LoginScreen(
