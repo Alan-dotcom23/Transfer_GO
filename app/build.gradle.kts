@@ -14,6 +14,10 @@ if (localPropertiesFile.exists()) {
     localProperties.load(localPropertiesFile.inputStream())
 }
 
+val openWeatherApiKey = localProperties.getProperty("OPENWEATHER_API_KEY") ?: ""
+val linceApiUrl = localProperties.getProperty("LINCE_API_URL")
+    ?: "https://api-academica-lince.example.com/"
+
 android {
     namespace = "com.proyecto.tgo"
     compileSdk {
@@ -28,19 +32,22 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        // Inyectar API Key desde local.properties
-        val apiKey = localProperties.getProperty("OPENWEATHER_API_KEY") ?: ""
-        buildConfigField("String", "OPENWEATHER_API_KEY", "\"$apiKey\"")
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "OPENWEATHER_API_KEY", "\"$openWeatherApiKey\"")
+            buildConfigField("String", "LINCE_API_URL", "\"$linceApiUrl\"")
+        }
         release {
+            buildConfigField("String", "OPENWEATHER_API_KEY", "\"$openWeatherApiKey\"")
+            buildConfigField("String", "LINCE_API_URL", "\"$linceApiUrl\"")
             optimization {
                 enable = false
             }
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -57,19 +64,19 @@ android {
 }
 
 dependencies {
-    val room_version = "2.6.1"
+    val room_version = "2.7.0"
     implementation("androidx.room:room-runtime:$room_version")
     implementation("androidx.room:room-ktx:$room_version")
     ksp("androidx.room:room-compiler:$room_version")
 
-    // Retrofit para consumir la API del clima
+    // Retrofit para consumir la API del clima y académica
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
 
     // Coil para cargar imágenes desde internet
     implementation("io.coil-kt:coil-compose:2.6.0")
 
-    // OpenStreetMap para Android (se eliminó la duplicada)
+    // OpenStreetMap para Android
     implementation("org.osmdroid:osmdroid-android:6.1.18")
 
     // Servicios de ubicación
@@ -99,7 +106,7 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)

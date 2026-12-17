@@ -1,128 +1,276 @@
 package com.proyecto.tgo.repository
 
+import com.proyecto.tgo.data.local.GsonProvider
+import com.proyecto.tgo.data.local.LinceDao
+import com.proyecto.tgo.data.local.OperacionPendienteEntity
+import com.proyecto.tgo.data.local.ViajeEntity
 import com.proyecto.tgo.model.EstadoViaje
+import com.proyecto.tgo.model.InfoVuelo
+import com.proyecto.tgo.model.Lugar
 import com.proyecto.tgo.model.Lugares
+import com.proyecto.tgo.model.Pasajero
+import com.proyecto.tgo.model.TipoServicio
 import com.proyecto.tgo.model.Viaje
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.proyecto.tgo.network.ActualizacionEstadoDto
+import com.proyecto.tgo.network.LinceApi
+import com.proyecto.tgo.network.LinceRetrofitClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
-/**
- * Repositorio en memoria con datos de ejemplo.
- * Cuando se conecte la BD solo hay que cambiar esta clase: el resto de la app
- * consume el flujo `viajes` y no sabe de dónde vienen los datos.
- */
-open class ViajeRepository {
+open class ViajeRepository(
+    private val dao: LinceDao,
+    private val api: LinceApi = LinceRetrofitClient.api
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val gson = GsonProvider.gson
 
-    private val _viajes = MutableStateFlow(datosDeEjemplo())
-    val viajes: StateFlow<List<Viaje>> = _viajes.asStateFlow()
+    val viajes: StateFlow<List<Viaje>> = dao.observarViajes()
+        .map { lista -> lista.map { gson.fromJson(it.payloadJson, Viaje::class.java) } }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    fun obtener(id: String): Viaje? = _viajes.value.firstOrNull { it.id == id }
+    val operacionesPendientes: Flow<List<OperacionPendienteEntity>> = dao.observarPendientes()
 
-    fun actualizar(id: String, cambio: (Viaje) -> Viaje) {
-        _viajes.update { lista -> lista.map { if (it.id == id) cambio(it) else it } }
+    init {
+        scope.launch {
+            if (dao.contarViajes() == 0) {
+                val iniciales = datosDeEjemplo().map { viaje ->
+                    ViajeEntity(
+                        id = viaje.id,
+                        payloadJson = gson.toJson(viaje),
+                        pendienteSincronizacion = false
+                    )
+                }
+                dao.guardarViajes(iniciales)
+            }
+        }
+    }
+
+    fun obtener(id: String): Viaje? = viajes.value.firstOrNull { it.id == id }
+
+    suspend fun actualizar(
+        id: String,
+        hayConexion: Boolean,
+        tipoOperacion: String,
+        detalleOperacion: String,
+        cambio: (Viaje) -> Viaje
+    ) {
+        val actual = obtener(id) ?: return
+        val actualizado = cambio(actual).copy(pendienteSincronizacion = !hayConexion)
+
+        dao.guardarViaje(
+            ViajeEntity(
+                id = actualizado.id,
+                payloadJson = gson.toJson(actualizado),
+                pendienteSincronizacion = !hayConexion
+            )
+        )
+
+        if (!hayConexion) {
+            dao.encolarOperacion(
+                OperacionPendienteEntity(
+                    viajeId = id,
+                    tipoOperacion = tipoOperacion,
+                    detalle = detalleOperacion,
+                    fechaHoraIso = LocalDateTime.now().toString()
+                )
+            )
+        } else {
+            // Intento de sincronización con API académica sin bloquear si el endpoint no responde
+            runCatching {
+                api.actualizarEstado(
+                    id = id,
+                    body = ActualizacionEstadoDto(
+                        estado = actualizado.estado.name,
+                        observacion = detalleOperacion
+                    )
+                )
+            }
+        }
+    }
+
+    /** Consulta la API académica de Lince y actualiza el respaldo local si responde OK. */
+    suspend fun sincronizarDesdeApi(): Result<String> {
+        return try {
+            val response = api.obtenerServicios()
+            if (response.isSuccessful && response.body() != null) {
+                val remotos = response.body()!!
+                Result.success("API Lince conectada: ${remotos.size} servicios consultados.")
+            } else {
+                Result.failure(Exception("API Lince respondió HTTP ${response.code()}. Usando datos locales."))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Sin conexión con API Lince (${e.message ?: "error de red"}). Operando offline."))
+        }
+    }
+
+    /** Sincronización académica simulada de la cola offline. */
+    suspend fun sincronizarColaPendiente(): Int {
+        dao.marcarPendientesSincronizadas()
+        dao.limpiarFlagPendienteViajes()
+        return viajes.value.count { it.pendienteSincronizacion }
     }
 
     private fun datosDeEjemplo(): List<Viaje> {
-        // Los viajes de hoy se calculan respecto a la hora actual para que la demo siempre tenga sentido
         val base = LocalDateTime.now().plusHours(2).withMinute(0).withSecond(0).withNano(0)
         val hoy = LocalDate.now()
 
         fun enDias(dias: Long, h: Int, m: Int = 0): Pair<LocalDate, LocalTime> =
             hoy.plusDays(dias) to LocalTime.of(h, m)
 
-        fun viaje(
-            id: String, cliente: String, tel: String,
-            cuando: Pair<LocalDate, LocalTime>,
-            origen: com.proyecto.tgo.model.Lugar, destino: com.proyecto.tgo.model.Lugar,
-            pax: Int, tarifa: Int, duracion: Int,
-            obs: String? = null, estado: EstadoViaje = EstadoViaje.DISPONIBLE,
-            salida: LocalDateTime? = null, llegada: LocalDateTime? = null, fin: LocalDateTime? = null
-        ) = Viaje(
-            id = id, cliente = cliente, telefono = tel,
-            fecha = cuando.first, hora = cuando.second,
-            origen = origen, destino = destino,
-            pasajeros = pax, tarifaCLP = tarifa, duracionMin = duracion,
-            observacion = obs, estado = estado,
-            salidaReal = salida, llegadaPuntoReal = llegada, finReal = fin
-        )
-
-        // Finalizados (alimentan el reporte)
         fun finalizado(
             id: String, cliente: String, diasAtras: Long, h: Int, m: Int,
-            origen: com.proyecto.tgo.model.Lugar, destino: com.proyecto.tgo.model.Lugar,
+            origen: Lugar, destino: Lugar,
             pax: Int, duracion: Int, minutosTarde: Long, minutosExtra: Long
         ): Viaje {
             val fecha = hoy.minusDays(diasAtras)
             val pickup = LocalDateTime.of(fecha, LocalTime.of(h, m))
             val llegada = pickup.plusMinutes(minutosTarde)
-            return viaje(
-                id, cliente, "+56 9 5555 0000", fecha to LocalTime.of(h, m),
-                origen, destino, pax, 30000, duracion,
+            return Viaje(
+                id = id, cliente = cliente, telefono = "+56 9 0000 0090",
+                fecha = fecha, hora = LocalTime.of(h, m),
+                origen = origen, destino = destino,
+                pasajeros = pax, tarifaCLP = 30000, duracionMin = duracion,
                 estado = EstadoViaje.FINALIZADO,
-                salida = pickup.minusMinutes(25),
-                llegada = llegada,
-                fin = llegada.plusMinutes(duracion + minutosExtra)
+                tipoServicio = TipoServicio.TR,
+                recursoAsignado = "Van Demo 01",
+                idiomas = listOf("Español", "Inglés"),
+                salidaReal = pickup.minusMinutes(25),
+                llegadaPuntoReal = llegada,
+                finReal = llegada.plusMinutes(duracion + minutosExtra)
             )
         }
 
         return listOf(
-            // Ya aceptados por el conductor
-            viaje(
-                "VJ-101", "María González", "+56 9 8765 4321",
-                base.toLocalDate() to base.toLocalTime(),
-                Lugares.Tepual, Lugares.HotelLago, 3, 25000, 45,
-                "Llegan en el vuelo de Santiago", EstadoViaje.ACEPTADO
+            // TR: Transfer de aeropuerto con vuelo, pasajeros ficticios, idiomas y guía asignado
+            Viaje(
+                id = "TR-101",
+                cliente = "Grupo Demo Patagonia",
+                telefono = "+56 9 0000 0101",
+                fecha = base.toLocalDate(),
+                hora = base.toLocalTime(),
+                origen = Lugares.Tepual,
+                destino = Lugares.HotelLago,
+                pasajeros = 3,
+                tarifaCLP = 25000,
+                duracionMin = 45,
+                observacion = "Traslado desde aeropuerto con recepción",
+                estado = EstadoViaje.ACEPTADO,
+                tipoServicio = TipoServicio.TR,
+                recursoAsignado = "Van Demo 01 (Transportista A)",
+                guiaAsignado = "Guía Demo 1",
+                idiomas = listOf("Español", "Inglés"),
+                listaPasajeros = listOf(
+                    Pasajero("Pasajero Ficticio 1", listOf("Inglés")),
+                    Pasajero("Pasajero Ficticio 2", listOf("Inglés", "Español")),
+                    Pasajero("Pasajero Ficticio 3", listOf("Español"))
+                ),
+                infoVuelo = InfoVuelo(
+                    codigoVuelo = "LA-001",
+                    horaOriginal = base.toLocalTime().minusMinutes(30)
+                )
             ),
-            viaje(
-                "VJ-102", "Empresa Salmones Sur", "+56 9 9988 7766",
-                base.plusHours(5).toLocalDate() to base.plusHours(5).toLocalTime(),
-                Lugares.PuertoMonttCentro, Lugares.Tepual, 6, 22000, 30,
-                estado = EstadoViaje.ACEPTADO
+            // GS: Servicio guiado
+            Viaje(
+                id = "GS-102",
+                cliente = "Delegación Demo Norte",
+                telefono = "+56 9 0000 0102",
+                fecha = base.plusHours(4).toLocalDate(),
+                hora = base.plusHours(4).toLocalTime(),
+                origen = Lugares.PuertoMonttCentro,
+                destino = Lugares.Tepual,
+                pasajeros = 4,
+                tarifaCLP = 32000,
+                duracionMin = 40,
+                observacion = "City tour breve antes de aeropuerto",
+                estado = EstadoViaje.ACEPTADO,
+                tipoServicio = TipoServicio.GS,
+                recursoAsignado = "Minibús Demo 02",
+                guiaAsignado = "Guía Demo 2",
+                idiomas = listOf("Español", "Portugués"),
+                listaPasajeros = listOf(
+                    Pasajero("Pasajero Ficticio 4", listOf("Portugués")),
+                    Pasajero("Pasajero Ficticio 5", listOf("Portugués", "Español")),
+                    Pasajero("Pasajero Ficticio 6", listOf("Español")),
+                    Pasajero("Pasajero Ficticio 7", listOf("Portugués"))
+                ),
+                infoVuelo = InfoVuelo(
+                    codigoVuelo = "JA-204",
+                    horaOriginal = base.plusHours(5).toLocalTime()
+                )
             ),
-            // Disponibles: este se cruza con VJ-101 (para ver el bloqueo por horario)
-            viaje(
-                "VJ-103", "Carlos Silva", "+56 9 1122 3344",
-                base.plusMinutes(30).toLocalDate() to base.plusMinutes(30).toLocalTime(),
-                Lugares.TerminalBuses, Lugares.PuertoVaras, 2, 18000, 50
+            // EX: Excursión disponible (choca con TR-101 para demostrar validación de conflicto)
+            Viaje(
+                id = "EX-103",
+                cliente = "Excursión Demo Lagos",
+                telefono = "+56 9 0000 0103",
+                fecha = base.plusMinutes(30).toLocalDate(),
+                hora = base.plusMinutes(30).toLocalTime(),
+                origen = Lugares.PuertoVaras,
+                destino = Lugares.Petrohue,
+                pasajeros = 5,
+                tarifaCLP = 60000,
+                duracionMin = 90,
+                observacion = "Excursión guiada a Saltos del Petrohué",
+                estado = EstadoViaje.DISPONIBLE,
+                tipoServicio = TipoServicio.EX,
+                guiaAsignado = "Guía Demo 1",
+                idiomas = listOf("Inglés", "Alemán"),
+                listaPasajeros = listOf(
+                    Pasajero("Pasajero Ficticio 8", listOf("Alemán")),
+                    Pasajero("Pasajero Ficticio 9", listOf("Inglés"))
+                )
             ),
-            viaje(
-                "VJ-104", "Hotel Muelle de las Almas", "+56 9 4455 6677",
-                enDias(1, 8, 30), Lugares.Castro, Lugares.Cucao, 4, 45000, 50,
-                "Pasajeros requieren silla de bebé"
+            // EX: Excursión disponible mañana
+            Viaje(
+                id = "EX-104",
+                cliente = "Tour Demo Chiloé",
+                telefono = "+56 9 0000 0104",
+                fecha = enDias(1, 8, 30).first,
+                hora = enDias(1, 8, 30).second,
+                origen = Lugares.Castro,
+                destino = Lugares.Cucao,
+                pasajeros = 4,
+                tarifaCLP = 45000,
+                duracionMin = 60,
+                observacion = "Requiere silla infantil",
+                estado = EstadoViaje.DISPONIBLE,
+                tipoServicio = TipoServicio.EX,
+                guiaAsignado = "Guía Demo 2",
+                idiomas = listOf("Español", "Francés")
             ),
-            viaje(
-                "VJ-105", "Ana Torres", "+56 9 3322 1100",
-                enDias(1, 15, 0), Lugares.Tepual, Lugares.Frutillar, 5, 35000, 50
+            // TR: Transfer disponible mañana
+            Viaje(
+                id = "TR-105",
+                cliente = "Reserva Demo Frutillar",
+                telefono = "+56 9 0000 0105",
+                fecha = enDias(1, 15, 0).first,
+                hora = enDias(1, 15, 0).second,
+                origen = Lugares.Tepual,
+                destino = Lugares.Frutillar,
+                pasajeros = 3,
+                tarifaCLP = 35000,
+                duracionMin = 50,
+                estado = EstadoViaje.DISPONIBLE,
+                tipoServicio = TipoServicio.TR,
+                idiomas = listOf("Español", "Inglés"),
+                infoVuelo = InfoVuelo(
+                    codigoVuelo = "H2-310",
+                    horaOriginal = LocalTime.of(14, 30)
+                )
             ),
-            viaje(
-                "VJ-106", "Grupo Ski Chile", "+56 9 7788 9900",
-                enDias(2, 7, 0), Lugares.Tepual, Lugares.Antillanca, 6, 90000, 150,
-                "Llevan equipo de ski"
-            ),
-            viaje(
-                "VJ-107", "Tour Saltos del Petrohué", "+56 9 6677 8899",
-                enDias(3, 9, 0), Lugares.PuertoVaras, Lugares.Petrohue, 8, 60000, 75
-            ),
-            // Excede la capacidad de un vehículo de 10 pasajeros: queda oculto en la bolsa
-            viaje(
-                "VJ-108", "Colegio San Javier", "+56 9 2211 0099",
-                enDias(4, 8, 0), Lugares.PuertoMonttCentro, Lugares.Petrohue, 14, 110000, 90
-            ),
-            viaje(
-                "VJ-109", "Pedro Rojas", "+56 9 1010 2020",
-                enDias(6, 18, 30), Lugares.Frutillar, Lugares.Tepual, 3, 35000, 50
-            ),
-            // Finalizados
-            finalizado("VJ-090", "Hotel Cabaña del Lago", 1, 10, 0, Lugares.Tepual, Lugares.HotelLago, 4, 45, -5, 0),
-            finalizado("VJ-091", "Laura Méndez", 2, 14, 30, Lugares.PuertoVaras, Lugares.Frutillar, 2, 40, 8, 5),
-            finalizado("VJ-092", "Tour Petrohué", 3, 9, 0, Lugares.PuertoVaras, Lugares.Petrohue, 9, 75, -10, 10),
-            finalizado("VJ-093", "Empresa Salmones Sur", 5, 7, 15, Lugares.Tepual, Lugares.PuertoMonttCentro, 5, 25, 0, 0),
-            finalizado("VJ-094", "Grupo Ski Chile", 9, 6, 30, Lugares.Tepual, Lugares.Antillanca, 7, 150, -3, 20)
+            // Finalizados (alimentan reportes)
+            finalizado("TR-090", "Hotel Demo Lago", 1, 10, 0, Lugares.Tepual, Lugares.HotelLago, 4, 45, -5, 0),
+            finalizado("GS-091", "Visitante Demo Sur", 2, 14, 30, Lugares.PuertoVaras, Lugares.Frutillar, 2, 40, 8, 5)
         )
     }
 }

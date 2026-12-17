@@ -25,3 +25,18 @@ fun abrirNavegacion(context: Context, lugar: Lugar) {
         Toast.makeText(context, "No hay una app de mapas instalada", Toast.LENGTH_SHORT).show()
     }
 }
+fun enviarCorreoResumenAcademico(
+    context: android.content.Context,
+    destinatario: String = "coordinacion.demo@southbound-academico.cl",
+    asunto: String,
+    cuerpo: String
+) {
+    val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO).apply {
+        data = android.net.Uri.parse("mailto:")
+        putExtra(android.content.Intent.EXTRA_EMAIL, arrayOf(destinatario))
+        putExtra(android.content.Intent.EXTRA_SUBJECT, asunto)
+        putExtra(android.content.Intent.EXTRA_TEXT, cuerpo)
+    }
+    val chooser = android.content.Intent.createChooser(intent, "Enviar resumen académico")
+    context.startActivity(chooser)
+}

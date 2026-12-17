@@ -25,7 +25,21 @@ data class Viaje(
     // Horas reales registradas al avanzar el estado (alimentan el reporte)
     val salidaReal: LocalDateTime? = null,
     val llegadaPuntoReal: LocalDateTime? = null,
-    val finReal: LocalDateTime? = null
+    val finReal: LocalDateTime? = null,
+    // Extensiones de dominio para Proyecto Lince
+    val tipoServicio: TipoServicio = TipoServicio.TR,
+    val recursoAsignado: String? = null,
+    val guiaAsignado: String? = null,
+    val idiomas: List<String> = listOf("Español"),
+    val listaPasajeros: List<Pasajero> = emptyList(),
+    val radioPermitidoMetros: Double = 250.0,
+    val infoVuelo: InfoVuelo? = null,
+    val estadoCheckInGps: EstadoCheckInGps = EstadoCheckInGps.NO_REGISTRADO,
+    val distanciaCheckInMetros: Double? = null,
+    val motivoRechazo: String? = null,
+    val bitacoras: List<BitacoraRegistro> = emptyList(),
+    val historial: List<EventoHistorial> = emptyList(),
+    val pendienteSincronizacion: Boolean = false
 ) {
     val inicio: LocalDateTime get() = LocalDateTime.of(fecha, hora)
     val finEstimado: LocalDateTime get() = inicio.plusMinutes(duracionMin.toLong())
@@ -44,4 +58,19 @@ data class Viaje(
     /** Llegó al punto de recogida a la hora pactada o antes. */
     val fuePuntual: Boolean?
         get() = llegadaPuntoReal?.let { !it.isAfter(inicio) }
+
+    val cantidadPasajerosReal: Int
+        get() = if (listaPasajeros.isNotEmpty()) listaPasajeros.size else pasajeros
+
+    val idiomasConsolidados: List<String>
+        get() = (idiomas + listaPasajeros.flatMap { it.idiomas })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .ifEmpty { listOf("Español") }
+
+    val esTrasladoAeropuerto: Boolean
+        get() = infoVuelo != null ||
+                origen.nombre.contains("Aeropuerto", ignoreCase = true) ||
+                destino.nombre.contains("Aeropuerto", ignoreCase = true)
 }

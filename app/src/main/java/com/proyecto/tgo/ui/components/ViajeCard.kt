@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Card
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.proyecto.tgo.model.EstadoCheckInGps
 import com.proyecto.tgo.model.EstadoViaje
 import com.proyecto.tgo.model.Viaje
 import java.time.LocalDate
@@ -44,10 +47,6 @@ fun textoFecha(fecha: LocalDate): String = when (fecha) {
     else -> fecha.format(FORMATO_FECHA).replaceFirstChar { it.uppercase() }
 }
 
-/**
- * Tarjeta de viaje reutilizable por todas las pantallas.
- * Lo que cambia entre pantallas (botones) entra por [acciones].
- */
 @Composable
 fun ViajeCard(
     viaje: Viaje,
@@ -66,7 +65,7 @@ fun ViajeCard(
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -75,14 +74,14 @@ fun ViajeCard(
             ) {
                 Column {
                     Text(
-                        text = "${textoFecha(viaje.fecha)} · ${viaje.hora}",
+                        text = "${textoFecha(viaje.fecha)} ·${viaje.hora}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = viaje.id,
+                        text = "${viaje.id} · ${viaje.tipoServicio.codigo} (${viaje.tipoServicio.etiqueta})",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.outline
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
                 EstadoBadge(viaje.estado)
@@ -92,6 +91,7 @@ fun ViajeCard(
 
             RutaVisual(origen = viaje.origen.nombre, destino = viaje.destino.nombre)
 
+            // Cliente, cantidad de pasajeros e idiomas
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -111,7 +111,82 @@ fun ViajeCard(
                         modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("${viaje.pasajeros}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${viaje.cantidadPasajerosReal} pax", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Language, contentDescription = null,
+                    modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.secondary
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Idiomas: ${viaje.idiomasConsolidados.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (viaje.listaPasajeros.isNotEmpty()) {
+                Text(
+                    text = "Pasajeros: " + viaje.listaPasajeros.joinToString(" · ") {
+                        "${it.nombre} (${it.idiomas.joinToString("/")})"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Recurso y guía asignados
+            val asignacion = buildList {
+                viaje.recursoAsignado?.let { add("Recurso: $it") }
+                viaje.guiaAsignado?.let { add("Guía: $it") }
+            }
+            if (asignacion.isNotEmpty()) {
+                Text(
+                    text = asignacion.joinToString(" | "),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            // Información de vuelo (si es traslado de aeropuerto)
+            viaje.infoVuelo?.let { vuelo ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.Flight, contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = if (vuelo.tieneRetraso) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Vuelo ${vuelo.codigoVuelo} ·${vuelo.horaActualizada}" +
+                                if (vuelo.tieneRetraso) " (Retraso +${vuelo.retrasoMinutos} min)" else " (A tiempo)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (vuelo.tieneRetraso) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = if (vuelo.tieneRetraso) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+
+            // Estado GPS y bandera offline si aplican
+            if (viaje.estadoCheckInGps != EstadoCheckInGps.NO_REGISTRADO || viaje.pendienteSincronizacion) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (viaje.estadoCheckInGps != EstadoCheckInGps.NO_REGISTRADO) {
+                        Text(
+                            text = "GPS: ${viaje.estadoCheckInGps.etiqueta}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (viaje.pendienteSincronizacion) {
+                        Text(
+                            text = "• Pendiente sync offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
 

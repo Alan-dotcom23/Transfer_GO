@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.proyecto.tgo.model.RolUsuario
 import com.proyecto.tgo.viewmodel.AuthViewModel
 
 @Composable
@@ -23,9 +24,11 @@ fun LoginScreen(
     viewModel: AuthViewModel,
     modifier: Modifier = Modifier
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("operador.demo@lince-academico.cl") }
+    var password by remember { mutableStateOf("123456") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var rolSeleccionado by remember { mutableStateOf(RolUsuario.TRANSFER) }
+    var errorValidacion by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -35,31 +38,71 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            text = "TransferGO",
+            text = "Proyecto Lince",
             style = MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.primary
         )
+        Text(
+            text = "Operación en terreno · Southbound (MVP Académico)",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Text(
+            text = "Selecciona tu rol",
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.align(Alignment.Start)
+        )
         Spacer(modifier = Modifier.height(8.dp))
-        Text(text = "Inicia sesión para continuar", style = MaterialTheme.typography.bodyLarge)
-        Spacer(modifier = Modifier.height(32.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RolUsuario.entries.forEach { rol ->
+                FilterChip(
+                    selected = rolSeleccionado == rol,
+                    onClick = { rolSeleccionado = rol },
+                    label = {
+                        Text(
+                            text = when (rol) {
+                                RolUsuario.TRANSFER -> "Transfer"
+                                RolUsuario.GUIA -> "Guía"
+                                RolUsuario.COORDINADOR -> "Coord."
+                            }
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
 
         OutlinedTextField(
             value = email,
-            onValueChange = { email = it },
-            label = { Text("Correo Electrónico") },
+            onValueChange = {
+                email = it
+                errorValidacion = null
+            },
+            label = { Text("Correo Electrónico (ficticio)") },
             leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(12.dp)
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         OutlinedTextField(
             value = password,
-            onValueChange = { password = it },
+            onValueChange = {
+                password = it
+                errorValidacion = null
+            },
             label = { Text("Contraseña") },
             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
             trailingIcon = {
@@ -74,13 +117,28 @@ fun LoginScreen(
             shape = RoundedCornerShape(12.dp)
         )
 
-        Spacer(modifier = Modifier.height(24.dp))
+        errorValidacion?.let {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
 
         Button(
             onClick = {
-                if (email.isNotEmpty() && password.isNotEmpty()) {
-                    viewModel.login(email) // Guarda la sesión en DataStore
-                    onLoginSuccess()       // Navega a la siguiente pantalla
+                when {
+                    email.isBlank() || !email.contains("@") ->
+                        errorValidacion = "Ingresa un correo ficticio válido"
+                    password.length < 4 ->
+                        errorValidacion = "La contraseña debe tener al menos 4 caracteres"
+                    else -> {
+                        viewModel.login(email.trim(), rolSeleccionado)
+                        onLoginSuccess()
+                    }
                 }
             },
             modifier = Modifier
@@ -88,13 +146,7 @@ fun LoginScreen(
                 .height(50.dp),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Text("Ingresar", fontWeight = FontWeight.Bold)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        TextButton(onClick = { /* Lógica para recuperar contraseña */ }) {
-            Text("¿Olvidaste tu contraseña?")
+            Text("Ingresar como ${rolSeleccionado.etiqueta}", fontWeight = FontWeight.Bold)
         }
     }
 }
